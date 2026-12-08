@@ -34,7 +34,7 @@
 
     .container {
       background: var(--card);
-      max-width: 680px;
+      max-width: 720px;
       width: 100%;
       border-radius: 12px;
       box-shadow: 0 10px 25px rgba(0, 0, 0, 0.06);
@@ -102,7 +102,7 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 0.85rem;
       line-height: 1.6;
-      max-height: 260px;
+      max-height: 300px;
       overflow-y: auto;
       display: none;
     }
@@ -117,15 +117,16 @@
   <div class="container">
     <h1>Preenchimento Automático de Planilha</h1>
     <p class="subtitle">
-      Faça o upload do arquivo <strong>Consolidado Receita (.xlsx)</strong>. O sistema buscará automaticamente os dados atualizados do Google Sheets e preencherá as abas mantendo a <strong>Sheet1</strong> (e suas fórmulas) intacta.
+      Faça o upload do arquivo <strong>Consolidado Receita (.xlsx)</strong>. O sistema atualizará as bases, acrescentará os dados extras na <strong>Sheet1</strong> e estenderá as fórmulas até o final.
     </p>
 
     <div class="info-box">
-      <strong>Regras configuradas:</strong>
+      <strong>Etapas executadas automaticamente:</strong>
       <ul>
-        <li>Abas preenchidas via Google Sheets: <code>Base</code>, <code>Transf interna</code> e <code>Fee fixo</code>.</li>
-        <li>Aba <code>Sheet1</code> (e fórmulas <code>XLOOKUP</code>) mantida 100% intacta.</li>
-        <li>Abas extras (como <code>Geral</code> e <code>Tipo</code>) são ignoradas.</li>
+        <li>Preenche <code>Base</code>, <code>Transf interna</code> e <code>Fee fixo</code> da planilha principal.</li>
+        <li>Mantém intactas todas as linhas e fórmulas originais da <code>Sheet1</code>.</li>
+        <li>Acrescenta os dados da planilha extra abaixo da última linha da <code>Sheet1</code>.</li>
+        <li>Puxa as fórmulas de <strong>H, I e J</strong> (e <strong>E, G</strong> se vazias) da linha 2 até o final.</li>
       </ul>
     </div>
 
@@ -139,14 +140,18 @@
       </label>
     </div>
 
-    <button id="processBtn" disabled>Buscar Dados do Google Sheets e Gerar Excel</button>
+    <button id="processBtn" disabled>Sincronizar Planilhas e Gerar Excel</button>
 
     <div id="log"></div>
   </div>
 
   <script>
-    const SPREADSHEET_ID = '1Zsnzs-Qwfc70ODCZLGdaXaJMqGtU1gihqeQ4BLMicd0';
+    // Planilha 1: Bases (Base, Transf interna, Fee fixo)
+    const BASE_SPREADSHEET_ID = '1Zsnzs-Qwfc70ODCZLGdaXaJMqGtU1gihqeQ4BLMicd0';
     const SHEETS_TO_SYNC = ['Base', 'Transf interna', 'Fee fixo'];
+
+    // Planilha 2: Dados adicionais para acrescentar na Sheet1
+    const APPEND_SPREADSHEET_ID = '1IdKgy5xb8P5A_i_cr0p3dokf4DhHd_ypQFGJscpjDi8';
 
     const fileInput = document.getElementById('fileInput');
     const dropzone = document.getElementById('dropzone');
@@ -185,30 +190,53 @@
       if (e.dataTransfer.files.length) handleFileSelect(e.dataTransfer.files[0]);
     });
 
+    // Converte datas do formato gviz "Date(YYYY,M,D)" para serial do Excel ou Date JS
+    function parseGvizDate(gvizStr) {
+      const match = /^Date\((\d+),(\d+),(\d+)(?:,(\d+),(\d+),(\d+))?\)/.exec(gvizStr);
+      if (!match) return null;
+      const year = Number(match[1]);
+      const month = Number(match[2]); // 0-indexed no gviz
+      const day = Number(match[3]);
+      return new Date(year, month, day);
+    }
+
     function parseSmartValue(val, isHeader = false) {
       if (val === null || val === undefined || val === '') return null;
+      if (val instanceof Date) return val;
       if (typeof val === 'number') return val;
       if (isHeader) return String(val).trim();
 
       const trimmed = String(val).trim();
       if (trimmed === '') return null;
 
+      // Converte strings no formato DD/MM/YYYY em Date real para fórmulas como WEEKNUM(A2) funcionarem
+      const brDate = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
+      if (brDate) {
+        return new Date(Number(brDate[3]), Number(brDate[2]) - 1, Number(brDate[1]));
+      }
+
       if (/^-?\d+$/.test(trimmed)) {
         const num = Number(trimmed);
         if (Number.isSafeInteger(num)) return num;
       }
+
+      if (/^-?\d+\.\d+$/.test(trimmed)) {
+        return Number(trimmed);
+      }
+
       return trimmed;
     }
 
-    // Busca dados via JSONP (contorna bloqueio de CORS em arquivos HTML locais file:///)
-    function fetchGoogleSheetTabJSONP(sheetName) {
+    // Busca dados de uma planilha Google Sheets via JSONP (sem erro de CORS local)
+    function fetchGoogleSheetJSONP(spreadsheetId, sheetName = null) {
       return new Promise((resolve, reject) => {
         const callbackName = 'gvizCallback_' + Math.random().toString(36).substring(2, 11);
         const script = document.createElement('script');
+        const label = sheetName ? `aba "${sheetName}"` : 'primeira aba';
 
         const timeout = setTimeout(() => {
           cleanup();
-          reject(new Error(`Tempo esgotado ao carregar "${sheetName}". Verifique se a planilha está pública ("Qualquer pessoa com o link").`));
+          reject(new Error(`Tempo esgotado ao carregar ${label} (${spreadsheetId}). Verifique se está pública ("Qualquer pessoa com o link").`));
         }, 15000);
 
         function cleanup() {
@@ -220,7 +248,7 @@
         window[callbackName] = function(response) {
           cleanup();
           if (!response || response.status === 'error') {
-            const msg = response?.errors?.[0]?.detailed_message || `Erro ao ler a aba "${sheetName}".`;
+            const msg = response?.errors?.[0]?.detailed_message || `Erro ao ler ${label}.`;
             reject(new Error(msg));
             return;
           }
@@ -237,9 +265,8 @@
           table.rows.forEach(r => {
             const rowData = (r.c || []).map(cell => {
               if (!cell || cell.v === null || cell.v === undefined) return null;
-              // Se for data do Google Sheets (ex: "Date(2026,4,11)"), usa o texto formatado (cell.f)
               if (typeof cell.v === 'string' && cell.v.startsWith('Date(')) {
-                return cell.f || cell.v;
+                return parseGvizDate(cell.v) || cell.f || cell.v;
               }
               return cell.v;
             });
@@ -251,11 +278,15 @@
 
         script.onerror = function() {
           cleanup();
-          reject(new Error(`Falha de rede ou acesso negado na aba "${sheetName}". Confirme se a planilha está compartilhada como "Qualquer pessoa com o link".`));
+          reject(new Error(`Acesso negado ou falha de rede em ${label} (${spreadsheetId}). Compartilhe como "Qualquer pessoa com o link pode visualizar".`));
         };
 
         const tqx = `out:json;responseHandler:${callbackName}`;
-        script.src = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=${encodeURIComponent(tqx)}&sheet=${encodeURIComponent(sheetName)}&headers=1`;
+        let url = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=${encodeURIComponent(tqx)}&headers=1`;
+        if (sheetName) {
+          url += `&sheet=${encodeURIComponent(sheetName)}`;
+        }
+        script.src = url;
         document.body.appendChild(script);
       });
     }
@@ -263,6 +294,29 @@
     function clearWorksheet(sheet) {
       const usedRange = sheet.usedRange();
       if (usedRange) usedRange.clear();
+    }
+
+    // Ajusta referências de linha (ex: C2 -> C6449, H2 -> H6449) na fórmula da linha 2
+    function adjustFormulaRow(formulaStr, targetRow) {
+      if (!formulaStr) return null;
+      const clean = formulaStr.startsWith('=') ? formulaStr.slice(1) : formulaStr;
+      // Substitui referências de célula da linha 2 (ex: A2, B2, C2, D2, F2, H2, J2) pela linha de destino
+      return clean.replace(/(\$?[A-Z]{1,3}\$?)2\b/g, `$1${targetRow}`);
+    }
+
+    // Descobre a última linha realmente preenchida na Sheet1
+    function getLastFilledRow(sheet) {
+      const used = sheet.usedRange();
+      if (!used) return 1;
+      const maxRow = used.endCell().rowNumber();
+      for (let r = maxRow; r >= 1; r--) {
+        const hasData = [1, 2, 3, 4, 6].some(col => {
+          const val = sheet.cell(r, col).value();
+          return val !== null && val !== undefined && val !== '';
+        });
+        if (hasData) return r;
+      }
+      return 1;
     }
 
     processBtn.addEventListener('click', async () => {
@@ -279,13 +333,10 @@
         const existingSheets = workbook.sheets().map(s => s.name());
         addLog(`Abas encontradas no arquivo: ${existingSheets.join(', ')}`);
 
-        if (existingSheets.includes('Sheet1')) {
-          addLog('Aba "Sheet1" identificada e preservada sem alterações.', 'log-ok');
-        }
-
+        // 1. Preencher Base, Transf interna e Fee fixo
         for (const sheetName of SHEETS_TO_SYNC) {
-          addLog(`Buscando dados da aba "${sheetName}" no Google Sheets...`);
-          const rows = await fetchGoogleSheetTabJSONP(sheetName);
+          addLog(`Buscando dados da aba "${sheetName}" na planilha de bases...`);
+          const rows = await fetchGoogleSheetJSONP(BASE_SPREADSHEET_ID, sheetName);
 
           if (!rows || rows.length === 0) {
             addLog(`Aviso: Nenhum dado retornado para "${sheetName}".`, 'log-warn');
@@ -294,7 +345,6 @@
 
           let targetSheet = workbook.sheet(sheetName);
           if (!targetSheet) {
-            addLog(`Aba "${sheetName}" não existia no Excel; criando aba...`, 'log-warn');
             targetSheet = workbook.addSheet(sheetName);
           } else {
             clearWorksheet(targetSheet);
@@ -308,6 +358,88 @@
           addLog(`Aba "${sheetName}" preenchida com sucesso (${rows.length} linhas).`, 'log-ok');
         }
 
+        // 2. Ler planilha extra e acrescentar na Sheet1
+        const sheet1 = workbook.sheet('Sheet1');
+        if (!sheet1) {
+          throw new Error('A aba "Sheet1" não foi encontrada no arquivo Excel enviado.');
+        }
+
+        addLog('Buscando dados adicionais da planilha 1IdKgy5xb8P5A_i_cr0p3dokf4DhHd_ypQFGJscpjDi8...');
+        // Tenta buscar especificamente a aba "Sheet1"; se não existir com esse nome, pega a primeira aba
+        let extraRows;
+        try {
+          extraRows = await fetchGoogleSheetJSONP(APPEND_SPREADSHEET_ID, 'Sheet1');
+        } catch (e) {
+          addLog('Aba "Sheet1" não encontrada pelo nome na planilha extra; lendo a primeira aba...', 'log-warn');
+          extraRows = await fetchGoogleSheetJSONP(APPEND_SPREADSHEET_ID, null);
+        }
+
+        if (!extraRows || extraRows.length === 0) {
+          addLog('Aviso: A planilha extra está vazia. Nenhuma linha adicionada à Sheet1.', 'log-warn');
+        } else {
+          // Remove o cabeçalho da planilha extra caso a primeira linha seja igual ao cabeçalho da Sheet1
+          const headerSheet1 = String(sheet1.cell('A1').value() || '').trim().toLowerCase();
+          const firstExtraCell = String(extraRows[0][0] || '').trim().toLowerCase();
+          const dataRowsToAppend = (firstExtraCell === headerSheet1 || firstExtraCell === 'data')
+            ? extraRows.slice(1)
+            : extraRows;
+
+          // Filtra linhas totalmente em branco
+          const validNewRows = dataRowsToAppend.filter(r => r.some(c => c !== null && c !== undefined && c !== ''));
+
+          const lastOriginalRow = getLastFilledRow(sheet1);
+          addLog(`Última linha original da Sheet1: ${lastOriginalRow}. Acrescentando ${validNewRows.length} novas linhas...`);
+
+          // Lê as fórmulas base da linha 2 para replicar
+          const formulaE2 = sheet1.cell('E2').formula();
+          const formulaG2 = sheet1.cell('G2').formula();
+          const formulaH2 = sheet1.cell('H2').formula();
+          const formulaI2 = sheet1.cell('I2').formula();
+          const formulaJ2 = sheet1.cell('J2').formula();
+          const dateNumFmt = sheet1.cell('A2').style('numberFormat') || 'mm-dd-yy';
+
+          validNewRows.forEach((rawRow, idx) => {
+            const targetRow = lastOriginalRow + 1 + idx;
+
+            // Grava os valores vindos da planilha extra nas colunas A..G (ou até onde vierem)
+            // Preservando E e G caso a planilha extra já traga ou aplicando fórmula se vierem vazias
+            for (let colIdx = 0; colIdx < Math.min(rawRow.length, 7); colIdx++) {
+              const colNum = colIdx + 1; // 1=A, 2=B, 3=C, 4=D, 5=E, 6=F, 7=G
+              const val = parseSmartValue(rawRow[colIdx], false);
+
+              // Se for coluna E (5) ou G (7) e vier vazio na planilha extra, puxa a fórmula da linha 2
+              if (colNum === 5 && (val === null || val === '') && formulaE2) {
+                sheet1.cell(targetRow, 5).formula(adjustFormulaRow(formulaE2, targetRow));
+              } else if (colNum === 7 && (val === null || val === '') && formulaG2) {
+                sheet1.cell(targetRow, 7).formula(adjustFormulaRow(formulaG2, targetRow));
+              } else {
+                const cell = sheet1.cell(targetRow, colNum);
+                cell.value(val);
+                if (colNum === 1 && val instanceof Date) {
+                  cell.style('numberFormat', dateNumFmt);
+                }
+              }
+            }
+
+            // Garante fórmulas em E e G mesmo se a planilha extra tiver menos de 7 colunas
+            if (rawRow.length < 5 && formulaE2) {
+              sheet1.cell(targetRow, 5).formula(adjustFormulaRow(formulaE2, targetRow));
+            }
+            if (rawRow.length < 7 && formulaG2) {
+              sheet1.cell(targetRow, 7).formula(adjustFormulaRow(formulaG2, targetRow));
+            }
+
+            // Puxa as fórmulas de H2, I2 e J2 para a nova linha
+            if (formulaH2) sheet1.cell(targetRow, 8).formula(adjustFormulaRow(formulaH2, targetRow));
+            if (formulaI2) sheet1.cell(targetRow, 9).formula(adjustFormulaRow(formulaI2, targetRow));
+            if (formulaJ2) sheet1.cell(targetRow, 10).formula(adjustFormulaRow(formulaJ2, targetRow));
+          });
+
+          const newLastRow = lastOriginalRow + validNewRows.length;
+          addLog(`Sheet1 atualizada: linhas ${lastOriginalRow + 1} até ${newLastRow} adicionadas com fórmulas H, I e J.`, 'log-ok');
+        }
+
+        // 3. Gerar e baixar o arquivo final
         addLog('Gerando arquivo final para download...');
         const outputBlob = await workbook.outputAsync();
 
