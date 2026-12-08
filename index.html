@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atualizador Automático - Consolidado Receita</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-populate/browser/xlsx-populate.min.js"></script>
+  <style>
+    :root {
+      --primary: #1a56db;
+      --primary-hover: #1e429f;
+      --bg: #f3f4f6;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #d1d5db;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 40px 20px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 100vh;
+    }
+
+    .container {
+      background: var(--card);
+      max-width: 680px;
+      width: 100%;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.06);
+      padding: 32px;
+    }
+
+    h1 { font-size: 1.5rem; margin: 0 0 8px 0; }
+    p.subtitle { margin: 0 0 24px 0; color: var(--muted); font-size: 0.95rem; line-height: 1.5; }
+    .step { margin-bottom: 22px; }
+    .step-label { display: block; font-weight: 600; margin-bottom: 8px; font-size: 0.95rem; }
+
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 28px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: #f9fafb;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+
+    .dropzone input[type="file"] { display: none; }
+    .file-name { margin-top: 10px; font-weight: 600; color: var(--primary); font-size: 0.9rem; }
+
+    .info-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 0.88rem;
+      color: #334155;
+      margin-bottom: 24px;
+    }
+
+    .info-box ul { margin: 6px 0 0 18px; padding: 0; }
+    .info-box li { margin-bottom: 4px; }
+
+    button#processBtn {
+      width: 100%;
+      background: var(--primary);
+      color: white;
+      border: none;
+      padding: 14px 20px;
+      font-size: 1rem;
+      font-weight: 600;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button#processBtn:hover:not(:disabled) { background: var(--primary-hover); }
+    button#processBtn:disabled { background: #9ca3af; cursor: not-allowed; }
+
+    #log {
+      margin-top: 20px;
+      background: #111827;
+      color: #e5e7eb;
+      padding: 16px;
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.85rem;
+      line-height: 1.6;
+      max-height: 260px;
+      overflow-y: auto;
+      display: none;
+    }
+
+    .log-ok { color: #34d399; }
+    .log-warn { color: #fbbf24; }
+    .log-err { color: #f87171; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <h1>Preenchimento Automático de Planilha</h1>
+    <p class="subtitle">
+      Faça o upload do arquivo <strong>Consolidado Receita (.xlsx)</strong>. O sistema buscará automaticamente os dados atualizados do Google Sheets e preencherá as abas mantendo a <strong>Sheet1</strong> (e suas fórmulas) intacta.
+    </p>
+
+    <div class="info-box">
+      <strong>Regras configuradas:</strong>
+      <ul>
+        <li>Abas preenchidas via Google Sheets: <code>Base</code>, <code>Transf interna</code> e <code>Fee fixo</code>.</li>
+        <li>Aba <code>Sheet1</code> (e fórmulas <code>XLOOKUP</code>) mantida 100% intacta.</li>
+        <li>Abas extras (como <code>Geral</code> e <code>Tipo</code>) são ignoradas.</li>
+      </ul>
+    </div>
+
+    <div class="step">
+      <span class="step-label">1. Selecione o arquivo Excel (.xlsx):</span>
+      <label class="dropzone" id="dropzone">
+        <div>Clique aqui ou arraste o arquivo <strong>Consolidado Receita.xlsx</strong></div>
+        <div style="font-size: 0.8rem; color: #6b7280; margin-top: 4px;">Apenas arquivos .xlsx</div>
+        <input type="file" id="fileInput" accept=".xlsx" />
+        <div class="file-name" id="fileNameDisplay"></div>
+      </label>
+    </div>
+
+    <button id="processBtn" disabled>Buscar Dados do Google Sheets e Gerar Excel</button>
+
+    <div id="log"></div>
+  </div>
+
+  <script>
+    const SPREADSHEET_ID = '1Zsnzs-Qwfc70ODCZLGdaXaJMqGtU1gihqeQ4BLMicd0';
+    const SHEETS_TO_SYNC = ['Base', 'Transf interna', 'Fee fixo'];
+
+    const fileInput = document.getElementById('fileInput');
+    const dropzone = document.getElementById('dropzone');
+    const fileNameDisplay = document.getElementById('fileNameDisplay');
+    const processBtn = document.getElementById('processBtn');
+    const logDiv = document.getElementById('log');
+
+    let selectedFile = null;
+
+    function addLog(msg, type = '') {
+      logDiv.style.display = 'block';
+      const line = document.createElement('div');
+      if (type) line.className = type;
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      logDiv.appendChild(line);
+      logDiv.scrollTop = logDiv.scrollHeight;
+    }
+
+    function handleFileSelect(file) {
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith('.xlsx')) {
+        alert('Por favor, selecione um arquivo válido no formato .xlsx');
+        return;
+      }
+      selectedFile = file;
+      fileNameDisplay.textContent = `Arquivo selecionado: ${file.name}`;
+      processBtn.disabled = false;
+    }
+
+    fileInput.addEventListener('change', (e) => handleFileSelect(e.target.files[0]));
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      if (e.dataTransfer.files.length) handleFileSelect(e.dataTransfer.files[0]);
+    });
+
+    function parseSmartValue(val, isHeader = false) {
+      if (val === null || val === undefined || val === '') return null;
+      if (typeof val === 'number') return val;
+      if (isHeader) return String(val).trim();
+
+      const trimmed = String(val).trim();
+      if (trimmed === '') return null;
+
+      if (/^-?\d+$/.test(trimmed)) {
+        const num = Number(trimmed);
+        if (Number.isSafeInteger(num)) return num;
+      }
+      return trimmed;
+    }
+
+    // Busca dados via JSONP (contorna bloqueio de CORS em arquivos HTML locais file:///)
+    function fetchGoogleSheetTabJSONP(sheetName) {
+      return new Promise((resolve, reject) => {
+        const callbackName = 'gvizCallback_' + Math.random().toString(36).substring(2, 11);
+        const script = document.createElement('script');
+
+        const timeout = setTimeout(() => {
+          cleanup();
+          reject(new Error(`Tempo esgotado ao carregar "${sheetName}". Verifique se a planilha está pública ("Qualquer pessoa com o link").`));
+        }, 15000);
+
+        function cleanup() {
+          clearTimeout(timeout);
+          delete window[callbackName];
+          if (script.parentNode) script.parentNode.removeChild(script);
+        }
+
+        window[callbackName] = function(response) {
+          cleanup();
+          if (!response || response.status === 'error') {
+            const msg = response?.errors?.[0]?.detailed_message || `Erro ao ler a aba "${sheetName}".`;
+            reject(new Error(msg));
+            return;
+          }
+
+          const table = response.table;
+          const headers = table.cols.map(col => col.label || col.id || '');
+          const hasValidHeaders = headers.some(h => h.trim() !== '');
+
+          const matrix = [];
+          if (hasValidHeaders) {
+            matrix.push(headers);
+          }
+
+          table.rows.forEach(r => {
+            const rowData = (r.c || []).map(cell => {
+              if (!cell || cell.v === null || cell.v === undefined) return null;
+              // Se for data do Google Sheets (ex: "Date(2026,4,11)"), usa o texto formatado (cell.f)
+              if (typeof cell.v === 'string' && cell.v.startsWith('Date(')) {
+                return cell.f || cell.v;
+              }
+              return cell.v;
+            });
+            matrix.push(rowData);
+          });
+
+          resolve(matrix);
+        };
+
+        script.onerror = function() {
+          cleanup();
+          reject(new Error(`Falha de rede ou acesso negado na aba "${sheetName}". Confirme se a planilha está compartilhada como "Qualquer pessoa com o link".`));
+        };
+
+        const tqx = `out:json;responseHandler:${callbackName}`;
+        script.src = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=${encodeURIComponent(tqx)}&sheet=${encodeURIComponent(sheetName)}&headers=1`;
+        document.body.appendChild(script);
+      });
+    }
+
+    function clearWorksheet(sheet) {
+      const usedRange = sheet.usedRange();
+      if (usedRange) usedRange.clear();
+    }
+
+    processBtn.addEventListener('click', async () => {
+      if (!selectedFile) return;
+
+      processBtn.disabled = true;
+      logDiv.innerHTML = '';
+      addLog('Iniciando leitura do arquivo Excel enviado...');
+
+      try {
+        const arrayBuffer = await selectedFile.arrayBuffer();
+        const workbook = await XlsxPopulate.fromDataAsync(arrayBuffer);
+
+        const existingSheets = workbook.sheets().map(s => s.name());
+        addLog(`Abas encontradas no arquivo: ${existingSheets.join(', ')}`);
+
+        if (existingSheets.includes('Sheet1')) {
+          addLog('Aba "Sheet1" identificada e preservada sem alterações.', 'log-ok');
+        }
+
+        for (const sheetName of SHEETS_TO_SYNC) {
+          addLog(`Buscando dados da aba "${sheetName}" no Google Sheets...`);
+          const rows = await fetchGoogleSheetTabJSONP(sheetName);
+
+          if (!rows || rows.length === 0) {
+            addLog(`Aviso: Nenhum dado retornado para "${sheetName}".`, 'log-warn');
+            continue;
+          }
+
+          let targetSheet = workbook.sheet(sheetName);
+          if (!targetSheet) {
+            addLog(`Aba "${sheetName}" não existia no Excel; criando aba...`, 'log-warn');
+            targetSheet = workbook.addSheet(sheetName);
+          } else {
+            clearWorksheet(targetSheet);
+          }
+
+          const formattedMatrix = rows.map((row, rowIndex) =>
+            row.map(cell => parseSmartValue(cell, rowIndex === 0))
+          );
+
+          targetSheet.cell('A1').value(formattedMatrix);
+          addLog(`Aba "${sheetName}" preenchida com sucesso (${rows.length} linhas).`, 'log-ok');
+        }
+
+        addLog('Gerando arquivo final para download...');
+        const outputBlob = await workbook.outputAsync();
+
+        const downloadUrl = URL.createObjectURL(outputBlob);
+        const a = document.createElement('a');
+        const baseName = selectedFile.name.replace(/\.xlsx$/i, '');
+        a.href = downloadUrl;
+        a.download = `${baseName}_Preenchido.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(downloadUrl);
+
+        addLog('Concluído! O download do arquivo preenchido foi iniciado.', 'log-ok');
+      } catch (err) {
+        console.error(err);
+        addLog(`ERRO: ${err.message}`, 'log-err');
+      } finally {
+        processBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
