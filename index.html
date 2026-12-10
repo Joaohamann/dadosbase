@@ -3,12 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Atualizador Automático - Consolidado Receita</title>
+  <title>Atualizador Automático & Dinâmicas - Consolidado Receita</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx-populate/browser/xlsx-populate.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <style>
     :root {
       --primary: #1a56db;
       --primary-hover: #1e429f;
+      --navy: #1f4e78;
+      --navy-hover: #163a5a;
       --bg: #f3f4f6;
       --card: #ffffff;
       --text: #111827;
@@ -25,7 +28,7 @@
       background-color: var(--bg);
       color: var(--text);
       margin: 0;
-      padding: 40px 20px;
+      padding: 36px 20px;
       display: flex;
       justify-content: center;
       align-items: flex-start;
@@ -34,19 +37,20 @@
 
     .container {
       background: var(--card);
-      max-width: 720px;
+      max-width: 1080px;
       width: 100%;
       border-radius: 12px;
       box-shadow: 0 10px 25px rgba(0, 0, 0, 0.06);
       padding: 32px;
     }
 
-    h1 { font-size: 1.5rem; margin: 0 0 8px 0; }
+    h1 { font-size: 1.5rem; margin: 0 0 8px 0; color: var(--text); }
     p.subtitle { margin: 0 0 24px 0; color: var(--muted); font-size: 0.95rem; line-height: 1.5; }
     .step { margin-bottom: 22px; }
     .step-label { display: block; font-weight: 600; margin-bottom: 8px; font-size: 0.95rem; }
 
     .dropzone {
+      display: block;
       border: 2px dashed var(--border);
       border-radius: 10px;
       padding: 28px 20px;
@@ -77,8 +81,15 @@
     .info-box ul { margin: 6px 0 0 18px; padding: 0; }
     .info-box li { margin-bottom: 4px; }
 
-    button#processBtn {
-      width: 100%;
+    .actions-bar {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    button.btn-main {
+      flex: 1;
+      min-width: 240px;
       background: var(--primary);
       color: white;
       border: none;
@@ -90,8 +101,21 @@
       transition: background 0.2s;
     }
 
-    button#processBtn:hover:not(:disabled) { background: var(--primary-hover); }
-    button#processBtn:disabled { background: #9ca3af; cursor: not-allowed; }
+    button.btn-main:hover:not(:disabled) { background: var(--primary-hover); }
+    button.btn-main:disabled { background: #9ca3af; cursor: not-allowed; }
+
+    button.btn-download {
+      background: #15803d;
+      color: white;
+      border: none;
+      padding: 12px 20px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button.btn-download:hover { background: #166534; }
 
     #log {
       margin-top: 20px;
@@ -102,7 +126,7 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 0.85rem;
       line-height: 1.6;
-      max-height: 300px;
+      max-height: 240px;
       overflow-y: auto;
       display: none;
     }
@@ -110,23 +134,129 @@
     .log-ok { color: #34d399; }
     .log-warn { color: #fbbf24; }
     .log-err { color: #f87171; }
+
+    /* Área de visualização das 2 Dinâmicas na tela */
+    #previewSection {
+      display: none;
+      margin-top: 28px;
+      padding-top: 24px;
+      border-top: 2px solid #e5e7eb;
+    }
+
+    .controls {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      margin-bottom: 18px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 240px;
+    }
+
+    .control-group label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--navy);
+      text-transform: uppercase;
+    }
+
+    select {
+      padding: 9px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 14px;
+      background: #fff;
+    }
+
+    .tabs {
+      display: flex;
+      border-bottom: 2px solid #d9e1f2;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      padding: 10px 18px;
+      background: #f1f5f9;
+      border: 1px solid #d9e1f2;
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      font-weight: 600;
+      color: #64748b;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+
+    .table-wrapper {
+      display: none;
+      margin-top: 14px;
+      max-height: 460px;
+      overflow: auto;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: #d9e1f2;
+      color: #1f4e78;
+      font-weight: 700;
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 2px solid #8ea9db;
+      white-space: nowrap;
+    }
+
+    th.num, td.num { text-align: right; }
+    td {
+      padding: 8px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      white-space: nowrap;
+    }
+
+    tr:nth-child(even) td { background: #f8fafc; }
+    tr.total-row td {
+      background: #d9e1f2;
+      color: #1f4e78;
+      font-weight: 700;
+      border-top: 2px solid #8ea9db;
+      position: sticky;
+      bottom: 0;
+    }
   </style>
 </head>
 <body>
 
   <div class="container">
-    <h1>Preenchimento Automático de Planilha</h1>
+    <h1>Atualizador Automático &amp; Dinâmicas — Consolidado Receita</h1>
     <p class="subtitle">
-      Faça o upload do arquivo <strong>Consolidado Receita (.xlsx)</strong>. O sistema atualizará as bases, acrescentará os dados extras na <strong>Sheet1</strong> e estenderá as fórmulas até o final.
+      Faça o upload do arquivo <strong>Consolidado Receita (.xlsx)</strong>. O sistema sincronizará as bases do Google Sheets, acrescentará os dados extras na <strong>Sheet1</strong>, estenderá as fórmulas e gerará automaticamente as 2 abas dinâmicas (<code>Dinamica_Assessor</code> e <code>Dinamica_Tipo</code>) com dropdowns nativos.
     </p>
 
     <div class="info-box">
-      <strong>Etapas executadas automaticamente:</strong>
+      <strong>Fluxo completo executado automaticamente:</strong>
       <ul>
-        <li>Preenche <code>Base</code>, <code>Transf interna</code> e <code>Fee fixo</code> da planilha principal.</li>
-        <li>Mantém intactas todas as linhas e fórmulas originais da <code>Sheet1</code>.</li>
-        <li>Acrescenta os dados da planilha extra abaixo da última linha da <code>Sheet1</code>.</li>
-        <li>Puxa as fórmulas de <strong>H, I e J</strong> (e <strong>E, G</strong> se vazias) da linha 2 até o final.</li>
+        <li>Atualiza <code>Base</code>, <code>Transf interna</code> e <code>Fee fixo</code> direto do Google Sheets.</li>
+        <li>Acrescenta os novos lançamentos abaixo da última linha da <code>Sheet1</code> e estende as fórmulas de <strong>E, G, H, I e J</strong>.</li>
+        <li>Cria a aba <code>Dinamica_Assessor</code> (Assessor &times; Semana + <strong>Geral</strong>) com filtros dropdown nativos em <code>B1</code> (Líder) e <code>B2</code> (Tipo).</li>
+        <li>Cria a aba <code>Dinamica_Tipo</code> (Tipo &times; Soma de Receita Projetada) com fórmulas dinâmicas <code>SUMIFS</code>.</li>
       </ul>
     </div>
 
@@ -140,9 +270,36 @@
       </label>
     </div>
 
-    <button id="processBtn" disabled>Sincronizar Planilhas e Gerar Excel</button>
+    <div class="actions-bar">
+      <button id="processBtn" class="btn-main" disabled>Sincronizar Planilhas, Gerar Dinâmicas e Baixar Excel</button>
+    </div>
 
     <div id="log"></div>
+
+    <!-- Visualização Interativa Pós-Processamento -->
+    <div id="previewSection">
+      <div class="controls">
+        <div class="control-group">
+          <label for="filtroLider">Filtro Líder (Dinâmica Assessor)</label>
+          <select id="filtroLider"></select>
+        </div>
+        <div class="control-group">
+          <label for="filtroTipo">Filtro Tipo (Dinâmica Assessor)</label>
+          <select id="filtroTipo"></select>
+        </div>
+        <div style="margin-left:auto;">
+          <button type="button" id="reDownloadBtn" class="btn-download">Baixar Novamente com Filtro Selecionado (.xlsx)</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="tab1">1. Dinâmica Assessor &times; Semana</button>
+        <button type="button" class="tab-btn" data-tab="tab2">2. Dinâmica por Tipo</button>
+      </div>
+
+      <div class="table-wrapper" id="tab1" style="display:block;"></div>
+      <div class="table-wrapper" id="tab2"></div>
+    </div>
   </div>
 
   <script>
@@ -153,13 +310,20 @@
     // Planilha 2: Dados adicionais para acrescentar na Sheet1
     const APPEND_SPREADSHEET_ID = '1IdKgy5xb8P5A_i_cr0p3dokf4DhHd_ypQFGJscpjDi8';
 
+    const excluidosFee = new Set(['Corretagem', 'BTC', 'Remessas', 'Operações', 'PE', 'Câmbio']);
+
     const fileInput = document.getElementById('fileInput');
     const dropzone = document.getElementById('dropzone');
     const fileNameDisplay = document.getElementById('fileNameDisplay');
     const processBtn = document.getElementById('processBtn');
+    const reDownloadBtn = document.getElementById('reDownloadBtn');
     const logDiv = document.getElementById('log');
 
     let selectedFile = null;
+    let workbookGlobal = null;
+    let dadosCalculadosGlobal = [];
+    let semanasOrdenadasGlobal = [];
+    let lastRowSheet1Global = 1;
 
     function addLog(msg, type = '') {
       logDiv.style.display = 'block';
@@ -190,14 +354,10 @@
       if (e.dataTransfer.files.length) handleFileSelect(e.dataTransfer.files[0]);
     });
 
-    // Converte datas do formato gviz "Date(YYYY,M,D)" para serial do Excel ou Date JS
     function parseGvizDate(gvizStr) {
       const match = /^Date\((\d+),(\d+),(\d+)(?:,(\d+),(\d+),(\d+))?\)/.exec(gvizStr);
       if (!match) return null;
-      const year = Number(match[1]);
-      const month = Number(match[2]); // 0-indexed no gviz
-      const day = Number(match[3]);
-      return new Date(year, month, day);
+      return new Date(Number(match[1]), Number(match[2]), Number(match[3]));
     }
 
     function parseSmartValue(val, isHeader = false) {
@@ -209,7 +369,6 @@
       const trimmed = String(val).trim();
       if (trimmed === '') return null;
 
-      // Converte strings no formato DD/MM/YYYY em Date real para fórmulas como WEEKNUM(A2) funcionarem
       const brDate = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
       if (brDate) {
         return new Date(Number(brDate[3]), Number(brDate[2]) - 1, Number(brDate[1]));
@@ -227,7 +386,52 @@
       return trimmed;
     }
 
-    // Busca dados de uma planilha Google Sheets via JSONP (sem erro de CORS local)
+    // Converte serial Excel ou Date JS em Date UTC para cálculo exato de semana
+    function toUTCDate(val) {
+      if (val instanceof Date && !isNaN(val)) {
+        return new Date(Date.UTC(val.getFullYear(), val.getMonth(), val.getDate()));
+      }
+      if (typeof val === 'number') {
+        const utcDays = Math.floor(val - 25569);
+        return new Date(utcDays * 86400 * 1000);
+      }
+      if (typeof val === 'string') {
+        const d = new Date(val);
+        if (!isNaN(d)) return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+      }
+      return null;
+    }
+
+    function excelWeeknum2(date) {
+      const y = date.getUTCFullYear();
+      const jan1 = new Date(Date.UTC(y, 0, 1));
+      const jan1Day = (jan1.getUTCDay() + 6) % 7;
+      const diffDays = Math.floor((Date.UTC(y, date.getUTCMonth(), date.getUTCDate()) - jan1) / 86400000);
+      return Math.floor((diffDays + jan1Day) / 7) + 1;
+    }
+
+    function calcularSemana(date) {
+      if (!date) return 'Sem Data';
+      const firstOfMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+      const semNum = excelWeeknum2(date) - excelWeeknum2(firstOfMonth) + 1;
+      return 'S' + semNum;
+    }
+
+    function normKey(v) {
+      if (v === null || v === undefined) return '';
+      return String(v).trim();
+    }
+
+    function colIndexToLetter(colIdx) {
+      let temp, letter = '';
+      while (colIdx > 0) {
+        temp = (colIdx - 1) % 26;
+        letter = String.fromCharCode(temp + 65) + letter;
+        colIdx = (colIdx - temp - 1) / 26;
+      }
+      return letter;
+    }
+
     function fetchGoogleSheetJSONP(spreadsheetId, sheetName = null) {
       return new Promise((resolve, reject) => {
         const callbackName = 'gvizCallback_' + Math.random().toString(36).substring(2, 11);
@@ -296,15 +500,12 @@
       if (usedRange) usedRange.clear();
     }
 
-    // Ajusta referências de linha (ex: C2 -> C6449, H2 -> H6449) na fórmula da linha 2
     function adjustFormulaRow(formulaStr, targetRow) {
       if (!formulaStr) return null;
       const clean = formulaStr.startsWith('=') ? formulaStr.slice(1) : formulaStr;
-      // Substitui referências de célula da linha 2 (ex: A2, B2, C2, D2, F2, H2, J2) pela linha de destino
-      return clean.replace(/(\$?[A-Z]{1,3}\$?)2\b/g, `$1${targetRow}`);
+      return clean.replace(/(\$?[A-Z]{1,3}\$?)2/g, `$1${targetRow}`);
     }
 
-    // Descobre a última linha realmente preenchida na Sheet1
     function getLastFilledRow(sheet) {
       const used = sheet.usedRange();
       if (!used) return 1;
@@ -317,6 +518,437 @@
         if (hasData) return r;
       }
       return 1;
+    }
+
+    // Lê as abas atualizadas dentro do workbook XlsxPopulate e calcula os dados em memória para as dinâmicas
+    function extrairDadosParaDinamicas(workbook, lastRowSheet1) {
+      // 1. Mapa Fee fixo
+      const sheetFee = workbook.sheet('Fee fixo');
+      const feeMap = new Map();
+      if (sheetFee && sheetFee.usedRange()) {
+        const maxR = sheetFee.usedRange().endCell().rowNumber();
+        for (let r = 2; r <= maxR; r++) {
+          const conta = normKey(sheetFee.cell(r, 1).value());
+          if (conta && !feeMap.has(conta)) {
+            feeMap.set(conta, normKey(sheetFee.cell(r, 2).value()) || 'Não');
+          }
+        }
+      }
+
+      // 2. Mapa Transf interna
+      const sheetTransf = workbook.sheet('Transf interna');
+      const transfMap = new Map();
+      if (sheetTransf && sheetTransf.usedRange()) {
+        const maxR = sheetTransf.usedRange().endCell().rowNumber();
+        for (let r = 2; r <= maxR; r++) {
+          const conta = normKey(sheetTransf.cell(r, 1).value());
+          const assessor = normKey(sheetTransf.cell(r, 2).value());
+          if (conta && assessor && assessor !== 'Nome do Assessor' && !transfMap.has(conta)) {
+            transfMap.set(conta, assessor);
+          }
+        }
+      }
+
+      // 3. Mapas Base
+      const sheetBase = workbook.sheet('Base');
+      const baseCodeToName = new Map();
+      const baseNameToLeader = new Map();
+      if (sheetBase && sheetBase.usedRange()) {
+        const maxR = sheetBase.usedRange().endCell().rowNumber();
+        for (let r = 2; r <= maxR; r++) {
+          const cod = normKey(sheetBase.cell(r, 1).value());
+          const nome = normKey(sheetBase.cell(r, 2).value());
+          const lider = normKey(sheetBase.cell(r, 7).value());
+          if (cod && nome && !baseCodeToName.has(cod)) baseCodeToName.set(cod, nome);
+          if (nome && !baseNameToLeader.has(nome)) baseNameToLeader.set(nome, lider || 'Não encontrado');
+        }
+      }
+
+      // 4. Processa Sheet1 (linhas 2..lastRowSheet1)
+      const sheet1 = workbook.sheet('Sheet1');
+      const registros = [];
+      const setSemanas = new Set();
+
+      for (let r = 2; r <= lastRowSheet1; r++) {
+        const rawData = sheet1.cell(r, 1).value();
+        const codA = normKey(sheet1.cell(r, 2).value());
+        const conta = normKey(sheet1.cell(r, 3).value());
+        const receita = Number(sheet1.cell(r, 4).value()) || 0;
+        const valColE = sheet1.cell(r, 5).value();
+        const formulaColE = sheet1.cell(r, 5).formula();
+        const tipo = normKey(sheet1.cell(r, 6).value()) || 'Sem Tipo';
+
+        if (!rawData && !codA && !conta && receita === 0) continue;
+
+        const feeFixo = feeMap.get(conta) || 'Não';
+
+        let receitaProjetada;
+        if (!formulaColE && typeof valColE === 'number' && !isNaN(valColE)) {
+          receitaProjetada = valColE;
+        } else if (feeFixo === 'Sim' && !excluidosFee.has(tipo)) {
+          receitaProjetada = 0;
+        } else {
+          receitaProjetada = receita;
+        }
+
+        const dtUtc = toUTCDate(rawData);
+        const semana = calcularSemana(dtUtc);
+        setSemanas.add(semana);
+
+        let assessor = transfMap.get(conta);
+        if (!assessor) assessor = baseCodeToName.get(codA) || 'Não encontrado';
+
+        const lider = baseNameToLeader.get(assessor) || 'Não encontrado';
+
+        registros.push({
+          ReceitaProjetada: receitaProjetada,
+          Tipo: tipo,
+          Semana: semana,
+          Assessor: assessor,
+          Lider: lider
+        });
+      }
+
+      const semanasOrd = Array.from(setSemanas).sort((a, b) => {
+        const na = parseInt(a.replace(/\D/g, ''), 10) || 999;
+        const nb = parseInt(b.replace(/\D/g, ''), 10) || 999;
+        return na - nb;
+      });
+
+      return { registros, semanasOrd };
+    }
+
+    function gerarDadosDinamica1(fLider, fTipo) {
+      const filtrados = dadosCalculadosGlobal.filter(d => {
+        const okLider = fLider === '(Tudo)' || d.Lider === fLider;
+        const okTipo = fTipo === '(Tudo)' || d.Tipo === fTipo;
+        return okLider && okTipo;
+      });
+
+      const mapa = new Map();
+      for (const row of filtrados) {
+        const ass = row.Assessor;
+        if (!mapa.has(ass)) {
+          const obj = { Assessor: ass, Geral: 0 };
+          semanasOrdenadasGlobal.forEach(s => (obj[s] = 0));
+          mapa.set(ass, obj);
+        }
+        const item = mapa.get(ass);
+        item[row.Semana] = (item[row.Semana] || 0) + row.ReceitaProjetada;
+        item.Geral += row.ReceitaProjetada;
+      }
+
+      return Array.from(mapa.values()).sort((a, b) => a.Assessor.localeCompare(b.Assessor, 'pt-BR'));
+    }
+
+    function gerarDadosDinamica2() {
+      const mapa = new Map();
+      for (const row of dadosCalculadosGlobal) {
+        mapa.set(row.Tipo, (mapa.get(row.Tipo) || 0) + row.ReceitaProjetada);
+      }
+      return Array.from(mapa.entries())
+        .map(([Tipo, val]) => ({ Tipo, ReceitaProjetada: val }))
+        .sort((a, b) => b.ReceitaProjetada - a.ReceitaProjetada);
+    }
+
+    function fmtBRL(n) {
+      return n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function preencherFiltrosUI() {
+      const selLider = document.getElementById('filtroLider');
+      const selTipo = document.getElementById('filtroTipo');
+
+      const lideres = ['(Tudo)', ...Array.from(new Set(dadosCalculadosGlobal.map(d => d.Lider))).sort((a, b) => a.localeCompare(b, 'pt-BR'))];
+      const tipos = ['(Tudo)', ...Array.from(new Set(dadosCalculadosGlobal.map(d => d.Tipo))).sort((a, b) => a.localeCompare(b, 'pt-BR'))];
+
+      selLider.innerHTML = lideres.map(l => `<option value="${l}">${l}</option>`).join('');
+      selTipo.innerHTML = tipos.map(t => `<option value="${t}">${t}</option>`).join('');
+
+      selLider.onchange = renderizarTabelasUI;
+      selTipo.onchange = renderizarTabelasUI;
+    }
+
+    function renderizarTabelasUI() {
+      const fLider = document.getElementById('filtroLider').value;
+      const fTipo = document.getElementById('filtroTipo').value;
+
+      // Tabela 1
+      const d1 = gerarDadosDinamica1(fLider, fTipo);
+      const totais1 = { Geral: 0 };
+      semanasOrdenadasGlobal.forEach(s => (totais1[s] = 0));
+
+      let html1 = `<table><thead><tr><th>Assessor</th>`;
+      semanasOrdenadasGlobal.forEach(s => (html1 += `<th class="num">${s}</th>`));
+      html1 += `<th class="num">Geral</th></tr></thead><tbody>`;
+
+      for (const r of d1) {
+        html1 += `<tr><td>${r.Assessor}</td>`;
+        semanasOrdenadasGlobal.forEach(s => {
+          totais1[s] += r[s];
+          html1 += `<td class="num">${fmtBRL(r[s])}</td>`;
+        });
+        totais1.Geral += r.Geral;
+        html1 += `<td class="num"><strong>${fmtBRL(r.Geral)}</strong></td></tr>`;
+      }
+
+      html1 += `<tr class="total-row"><td>Total Geral</td>`;
+      semanasOrdenadasGlobal.forEach(s => (html1 += `<td class="num">${fmtBRL(totais1[s])}</td>`));
+      html1 += `<td class="num">${fmtBRL(totais1.Geral)}</td></tr></tbody></table>`;
+      document.getElementById('tab1').innerHTML = html1;
+
+      // Tabela 2
+      const d2 = gerarDadosDinamica2();
+      let total2 = 0;
+      let html2 = `<table><thead><tr><th>Tipo</th><th class="num">Soma de Receita Projetada</th></tr></thead><tbody>`;
+      for (const r of d2) {
+        total2 += r.ReceitaProjetada;
+        html2 += `<tr><td>${r.Tipo}</td><td class="num">${fmtBRL(r.ReceitaProjetada)}</td></tr>`;
+      }
+      html2 += `<tr class="total-row"><td>Total Geral</td><td class="num">${fmtBRL(total2)}</td></tr></tbody></table>`;
+      document.getElementById('tab2').innerHTML = html2;
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab1').style.display = btn.dataset.tab === 'tab1' ? 'block' : 'none';
+        document.getElementById('tab2').style.display = btn.dataset.tab === 'tab2' ? 'block' : 'none';
+      });
+    });
+
+    // Constrói as abas Dinamica_Assessor, Dinamica_Tipo e Listas_Aux dentro do workbook XlsxPopulate e baixa com dropdowns nativos
+    async function construirDinamicasEBaixar(workbook, fLider = '(Tudo)', fTipo = '(Tudo)') {
+      // Remove abas de dinâmica antigas se existirem
+      ['Dinamica_Assessor', 'Dinamica_Tipo', 'Listas_Aux'].forEach(nome => {
+        if (workbook.sheet(nome)) workbook.deleteSheet(nome);
+      });
+
+      const todosAssessores = Array.from(new Set(dadosCalculadosGlobal.map(d => d.Assessor))).sort((a, b) =>
+        a.localeCompare(b, 'pt-BR')
+      );
+      const listaLideres = ['(Tudo)', ...Array.from(new Set(dadosCalculadosGlobal.map(d => d.Lider))).sort((a, b) =>
+        a.localeCompare(b, 'pt-BR')
+      )];
+      const listaTipos = ['(Tudo)', ...Array.from(new Set(dadosCalculadosGlobal.map(d => d.Tipo))).sort((a, b) =>
+        a.localeCompare(b, 'pt-BR')
+      )];
+
+      // 1. Aba auxiliar oculta Listas_Aux
+      const wsAux = workbook.addSheet('Listas_Aux');
+      wsAux.cell('A1').value('Líderes');
+      wsAux.cell('B1').value('Tipos');
+      listaLideres.forEach((l, i) => wsAux.cell(i + 2, 1).value(l));
+      listaTipos.forEach((t, i) => wsAux.cell(i + 2, 2).value(t));
+      wsAux.hidden(true);
+
+      // 2. Aba Dinamica_Assessor
+      const wsP1 = workbook.addSheet('Dinamica_Assessor');
+      wsP1.column(1).width(42);
+      for (let c = 2; c <= semanasOrdenadasGlobal.length + 2; c++) {
+        wsP1.column(c).width(18);
+      }
+
+      // Filtros B1 e B2
+      wsP1.cell('A1').value('Líder').style({ bold: true, fill: 'D9E1F2', fontColor: '1F4E78', border: true });
+      wsP1.cell('B1').value(fLider).style({ fill: 'F2F2F2', border: true });
+
+      wsP1.cell('A2').value('Tipo').style({ bold: true, fill: 'D9E1F2', fontColor: '1F4E78', border: true });
+      wsP1.cell('B2').value(fTipo).style({ fill: 'F2F2F2', border: true });
+
+      // Cabeçalho da Tabela (Linha 4)
+      const headersP1 = ['Assessor', ...semanasOrdenadasGlobal, 'Geral'];
+      headersP1.forEach((h, idx) => {
+        wsP1.cell(4, idx + 1).value(h).style({
+          bold: true,
+          fill: 'D9E1F2',
+          fontColor: '1F4E78',
+          horizontalAlignment: idx === 0 ? 'left' : 'right',
+          border: true
+        });
+      });
+
+      const startRowP1 = 5;
+      const endRowP1 = startRowP1 + todosAssessores.length - 1;
+      const totRowP1 = endRowP1 + 1;
+
+      todosAssessores.forEach((ass, idx) => {
+        const r = startRowP1 + idx;
+        const rowBg = idx % 2 === 1 ? 'F9FAFC' : 'FFFFFF';
+        wsP1.cell(r, 1).value(ass).style({ fill: rowBg, border: { left: true, right: true } });
+
+        semanasOrdenadasGlobal.forEach((sem, sIdx) => {
+          const cNum = 2 + sIdx;
+          const cLet = colIndexToLetter(cNum);
+          const formula = `SUMIFS(Sheet1!$E$2:$E$${lastRowSheet1Global},Sheet1!$H$2:$H$${lastRowSheet1Global},$A${r},Sheet1!$G$2:$G$${lastRowSheet1Global},${cLet}$4,Sheet1!$I$2:$I$${lastRowSheet1Global},IF($B$1="(Tudo)","*",$B$1),Sheet1!$F$2:$F$${lastRowSheet1Global},IF($B$2="(Tudo)","*",$B$2))`;
+          wsP1.cell(r, cNum).formula(formula).style({
+            numberFormat: '#,##0.00',
+            fill: rowBg,
+            border: { left: true, right: true }
+          });
+        });
+
+        const geralColNum = 2 + semanasOrdenadasGlobal.length;
+        const firstSLet = colIndexToLetter(2);
+        const lastSLet = colIndexToLetter(1 + semanasOrdenadasGlobal.length);
+        wsP1.cell(r, geralColNum).formula(`SUM(${firstSLet}${r}:${lastSLet}${r})`).style({
+          bold: true,
+          numberFormat: '#,##0.00',
+          fill: rowBg,
+          border: { left: true, right: true }
+        });
+      });
+
+      // Linha Total Geral
+      wsP1.cell(totRowP1, 1).value('Total Geral').style({
+        bold: true,
+        fill: 'D9E1F2',
+        fontColor: '1F4E78',
+        border: true
+      });
+      for (let cNum = 2; cNum <= 2 + semanasOrdenadasGlobal.length; cNum++) {
+        const cLet = colIndexToLetter(cNum);
+        wsP1.cell(totRowP1, cNum).formula(`SUM(${cLet}${startRowP1}:${cLet}${endRowP1})`).style({
+          bold: true,
+          fill: 'D9E1F2',
+          fontColor: '1F4E78',
+          numberFormat: '#,##0.00',
+          border: true
+        });
+      }
+
+      // 3. Aba Dinamica_Tipo
+      const wsP2 = workbook.addSheet('Dinamica_Tipo');
+      wsP2.column(1).width(26);
+      wsP2.column(2).width(28);
+
+      wsP2.cell(1, 1).value('Tipo').style({ bold: true, fill: 'D9E1F2', fontColor: '1F4E78', border: true });
+      wsP2.cell(1, 2).value('Soma de Receita Projetada').style({
+        bold: true,
+        fill: 'D9E1F2',
+        fontColor: '1F4E78',
+        horizontalAlignment: 'right',
+        border: true
+      });
+
+      const d2 = gerarDadosDinamica2();
+      const startRowP2 = 2;
+      const endRowP2 = startRowP2 + d2.length - 1;
+      const totRowP2 = endRowP2 + 1;
+
+      d2.forEach((item, idx) => {
+        const r = startRowP2 + idx;
+        const rowBg = idx % 2 === 1 ? 'F9FAFC' : 'FFFFFF';
+        wsP2.cell(r, 1).value(item.Tipo).style({ fill: rowBg, border: { left: true, right: true } });
+        wsP2.cell(r, 2).formula(`SUMIFS(Sheet1!$E$2:$E$${lastRowSheet1Global},Sheet1!$F$2:$F$${lastRowSheet1Global},$A${r})`).style({
+          numberFormat: '#,##0.00',
+          fill: rowBg,
+          border: { left: true, right: true }
+        });
+      });
+
+      wsP2.cell(totRowP2, 1).value('Total Geral').style({ bold: true, fill: 'D9E1F2', fontColor: '1F4E78', border: true });
+      wsP2.cell(totRowP2, 2).formula(`SUM(B${startRowP2}:B${endRowP2})`).style({
+        bold: true,
+        fill: 'D9E1F2',
+        fontColor: '1F4E78',
+        numberFormat: '#,##0.00',
+        border: true
+      });
+
+      // 4. Gera o ArrayBuffer via XlsxPopulate e injeta Dropdowns (DataValidation) + AutoFilter via DOMParser
+      const rawBuffer = await workbook.outputAsync('arraybuffer');
+      const zip = await JSZip.loadAsync(rawBuffer);
+
+      const sheetNamesList = workbook.sheets().map(s => s.name());
+      const idxDinamica1 = sheetNamesList.indexOf('Dinamica_Assessor') + 1;
+      const sheetXmlPath = `xl/worksheets/sheet${idxDinamica1}.xml`;
+      const sheetXml = await zip.file(sheetXmlPath).async('string');
+
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(sheetXml, 'application/xml');
+      const worksheetEl = xmlDoc.documentElement;
+      const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+
+      // Remove autoFilter / dataValidations antigos se existirem
+      ['autoFilter', 'dataValidations'].forEach(tag => {
+        const old = worksheetEl.getElementsByTagNameNS(ns, tag);
+        while (old.length > 0) worksheetEl.removeChild(old[0]);
+      });
+
+      const lastColLetP1 = colIndexToLetter(2 + semanasOrdenadasGlobal.length);
+      const afEl = xmlDoc.createElementNS(ns, 'autoFilter');
+      afEl.setAttribute('ref', `A4:${lastColLetP1}${endRowP1}`);
+
+      const dvsEl = xmlDoc.createElementNS(ns, 'dataValidations');
+      dvsEl.setAttribute('count', '2');
+
+      const dv1 = xmlDoc.createElementNS(ns, 'dataValidation');
+      dv1.setAttribute('type', 'list');
+      dv1.setAttribute('allowBlank', '0');
+      dv1.setAttribute('showInputMessage', '1');
+      dv1.setAttribute('showErrorMessage', '1');
+      dv1.setAttribute('sqref', 'B1');
+      const f1 = xmlDoc.createElementNS(ns, 'formula1');
+      f1.textContent = `Listas_Aux!$A$2:$A$${listaLideres.length + 1}`;
+      dv1.appendChild(f1);
+
+      const dv2 = xmlDoc.createElementNS(ns, 'dataValidation');
+      dv2.setAttribute('type', 'list');
+      dv2.setAttribute('allowBlank', '0');
+      dv2.setAttribute('showInputMessage', '1');
+      dv2.setAttribute('showErrorMessage', '1');
+      dv2.setAttribute('sqref', 'B2');
+      const f2 = xmlDoc.createElementNS(ns, 'formula1');
+      f2.textContent = `Listas_Aux!$B$2:$B$${listaTipos.length + 1}`;
+      dv2.appendChild(f2);
+
+      dvsEl.appendChild(dv1);
+      dvsEl.appendChild(dv2);
+
+      const tagsAfterDv = [
+        'hyperlinks', 'printOptions', 'pageMargins', 'pageSetup',
+        'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties',
+        'cellWatches', 'ignoredErrors', 'smartTags', 'drawing',
+        'legacyDrawing', 'legacyDrawingHF', 'picture', 'oleObjects',
+        'controls', 'webPublishItems', 'tableParts', 'extLst'
+      ];
+
+      let refNode = null;
+      for (const tag of tagsAfterDv) {
+        const found = worksheetEl.getElementsByTagNameNS(ns, tag);
+        if (found.length > 0) {
+          refNode = found[0];
+          break;
+        }
+      }
+
+      if (refNode) {
+        worksheetEl.insertBefore(afEl, refNode);
+        worksheetEl.insertBefore(dvsEl, refNode);
+      } else {
+        worksheetEl.appendChild(afEl);
+        worksheetEl.appendChild(dvsEl);
+      }
+
+      const serializer = new XMLSerializer();
+      zip.file(sheetXmlPath, serializer.serializeToString(xmlDoc));
+
+      const finalBlob = await zip.generateAsync({
+        type: 'blob',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      });
+
+      const downloadUrl = URL.createObjectURL(finalBlob);
+      const a = document.createElement('a');
+      const baseName = selectedFile.name.replace(/\.xlsx$/i, '');
+      a.href = downloadUrl;
+      a.download = `${baseName}_Preenchido_Dinamicas.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(downloadUrl);
     }
 
     processBtn.addEventListener('click', async () => {
@@ -365,7 +997,6 @@
         }
 
         addLog('Buscando dados adicionais da planilha 1IdKgy5xb8P5A_i_cr0p3dokf4DhHd_ypQFGJscpjDi8...');
-        // Tenta buscar especificamente a aba "Sheet1"; se não existir com esse nome, pega a primeira aba
         let extraRows;
         try {
           extraRows = await fetchGoogleSheetJSONP(APPEND_SPREADSHEET_ID, 'Sheet1');
@@ -374,23 +1005,21 @@
           extraRows = await fetchGoogleSheetJSONP(APPEND_SPREADSHEET_ID, null);
         }
 
+        let finalLastRow = getLastFilledRow(sheet1);
+
         if (!extraRows || extraRows.length === 0) {
           addLog('Aviso: A planilha extra está vazia. Nenhuma linha adicionada à Sheet1.', 'log-warn');
         } else {
-          // Remove o cabeçalho da planilha extra caso a primeira linha seja igual ao cabeçalho da Sheet1
           const headerSheet1 = String(sheet1.cell('A1').value() || '').trim().toLowerCase();
           const firstExtraCell = String(extraRows[0][0] || '').trim().toLowerCase();
           const dataRowsToAppend = (firstExtraCell === headerSheet1 || firstExtraCell === 'data')
             ? extraRows.slice(1)
             : extraRows;
 
-          // Filtra linhas totalmente em branco
           const validNewRows = dataRowsToAppend.filter(r => r.some(c => c !== null && c !== undefined && c !== ''));
 
-          const lastOriginalRow = getLastFilledRow(sheet1);
-          addLog(`Última linha original da Sheet1: ${lastOriginalRow}. Acrescentando ${validNewRows.length} novas linhas...`);
+          addLog(`Última linha original da Sheet1: ${finalLastRow}. Acrescentando ${validNewRows.length} novas linhas...`);
 
-          // Lê as fórmulas base da linha 2 para replicar
           const formulaE2 = sheet1.cell('E2').formula();
           const formulaG2 = sheet1.cell('G2').formula();
           const formulaH2 = sheet1.cell('H2').formula();
@@ -399,15 +1028,12 @@
           const dateNumFmt = sheet1.cell('A2').style('numberFormat') || 'mm-dd-yy';
 
           validNewRows.forEach((rawRow, idx) => {
-            const targetRow = lastOriginalRow + 1 + idx;
+            const targetRow = finalLastRow + 1 + idx;
 
-            // Grava os valores vindos da planilha extra nas colunas A..G (ou até onde vierem)
-            // Preservando E e G caso a planilha extra já traga ou aplicando fórmula se vierem vazias
             for (let colIdx = 0; colIdx < Math.min(rawRow.length, 7); colIdx++) {
-              const colNum = colIdx + 1; // 1=A, 2=B, 3=C, 4=D, 5=E, 6=F, 7=G
+              const colNum = colIdx + 1;
               const val = parseSmartValue(rawRow[colIdx], false);
 
-              // Se for coluna E (5) ou G (7) e vier vazio na planilha extra, puxa a fórmula da linha 2
               if (colNum === 5 && (val === null || val === '') && formulaE2) {
                 sheet1.cell(targetRow, 5).formula(adjustFormulaRow(formulaE2, targetRow));
               } else if (colNum === 7 && (val === null || val === '') && formulaG2) {
@@ -421,7 +1047,6 @@
               }
             }
 
-            // Garante fórmulas em E e G mesmo se a planilha extra tiver menos de 7 colunas
             if (rawRow.length < 5 && formulaE2) {
               sheet1.cell(targetRow, 5).formula(adjustFormulaRow(formulaE2, targetRow));
             }
@@ -429,37 +1054,45 @@
               sheet1.cell(targetRow, 7).formula(adjustFormulaRow(formulaG2, targetRow));
             }
 
-            // Puxa as fórmulas de H2, I2 e J2 para a nova linha
             if (formulaH2) sheet1.cell(targetRow, 8).formula(adjustFormulaRow(formulaH2, targetRow));
             if (formulaI2) sheet1.cell(targetRow, 9).formula(adjustFormulaRow(formulaI2, targetRow));
             if (formulaJ2) sheet1.cell(targetRow, 10).formula(adjustFormulaRow(formulaJ2, targetRow));
           });
 
-          const newLastRow = lastOriginalRow + validNewRows.length;
-          addLog(`Sheet1 atualizada: linhas ${lastOriginalRow + 1} até ${newLastRow} adicionadas com fórmulas H, I e J.`, 'log-ok');
+          finalLastRow = finalLastRow + validNewRows.length;
+          addLog(`Sheet1 atualizada até a linha ${finalLastRow} com fórmulas H, I e J estendidas.`, 'log-ok');
         }
 
-        // 3. Gerar e baixar o arquivo final
-        addLog('Gerando arquivo final para download...');
-        const outputBlob = await workbook.outputAsync();
+        // 3. Calcula os cruzamentos em memória para preencher o preview na tela e estruturar as dinâmicas
+        addLog('Calculando cruzamentos para gerar Dinamica_Assessor e Dinamica_Tipo...');
+        const { registros, semanasOrd } = extrairDadosParaDinamicas(workbook, finalLastRow);
+        workbookGlobal = workbook;
+        dadosCalculadosGlobal = registros;
+        semanasOrdenadasGlobal = semanasOrd;
+        lastRowSheet1Global = finalLastRow;
 
-        const downloadUrl = URL.createObjectURL(outputBlob);
-        const a = document.createElement('a');
-        const baseName = selectedFile.name.replace(/\.xlsx$/i, '');
-        a.href = downloadUrl;
-        a.download = `${baseName}_Preenchido.xlsx`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(downloadUrl);
+        preencherFiltrosUI();
+        renderizarTabelasUI();
+        document.getElementById('previewSection').style.display = 'block';
 
-        addLog('Concluído! O download do arquivo preenchido foi iniciado.', 'log-ok');
+        // 4. Gera as abas dinâmicas com dropdowns nativos e faz o download
+        addLog('Criando abas Dinamica_Assessor e Dinamica_Tipo com dropdowns nativos...');
+        await construirDinamicasEBaixar(workbookGlobal, '(Tudo)', '(Tudo)');
+
+        addLog('Concluído! Arquivo sincronizado e com as 2 dinâmicas baixado com sucesso.', 'log-ok');
       } catch (err) {
         console.error(err);
         addLog(`ERRO: ${err.message}`, 'log-err');
       } finally {
         processBtn.disabled = false;
       }
+    });
+
+    reDownloadBtn.addEventListener('click', async () => {
+      if (!workbookGlobal) return;
+      const fLider = document.getElementById('filtroLider').value;
+      const fTipo = document.getElementById('filtroTipo').value;
+      await construirDinamicasEBaixar(workbookGlobal, fLider, fTipo);
     });
   </script>
 </body>
